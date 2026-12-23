@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Clothes Print Agent
+Comment=Agente local de impresión térmica para Clothes System
+Exec=/usr/bin/clothes-print-agent
+Icon=clothes-print-agent
+Terminal=false
+Categories=Utility;Office;
+StartupNotify=false
