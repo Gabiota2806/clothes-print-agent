@@ -68,7 +68,11 @@ func main() {
 
 	dedup := jobs.NewDeduplicator(cfg.DeduplicationTTL, nil)
 	originMatcher := security.NewOriginMatcher(cfg.AllowedOrigins)
-	drv := driver.NewStubDriver(cfg.StubPrinter, logger)
+	drv := driver.NewDefaultDriver(cfg.StubPrinter, logger)
+	driverMode := "native"
+	if cfg.StubPrinter != "" {
+		driverMode = "stub"
+	}
 
 	handler := server.NewHandler(server.Dependencies{
 		Driver:        drv,
@@ -99,6 +103,7 @@ func main() {
 		"version", config.Version,
 		"os", drv.DetectOS(),
 		"arch", runtime.GOARCH,
+		"driver_mode", driverMode,
 		"pairing_code", code,
 		"pairing_code_expires_at", expiresAt.Format(time.RFC3339),
 		"paired_count", pairing.PairedCount(),

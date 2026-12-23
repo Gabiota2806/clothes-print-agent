@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"reflect"
 	"runtime"
 	"strings"
 	"testing"
@@ -126,6 +127,34 @@ func TestStubDriverPrintPdf(t *testing.T) {
 		}
 		if !strings.Contains(buf.String(), "stub print pdf job") {
 			t.Fatalf("expected log message, got %q", buf.String())
+		}
+	})
+}
+
+func TestNewDefaultDriver(t *testing.T) {
+	t.Run("non-empty stub printer selects StubDriver", func(t *testing.T) {
+		d := NewDefaultDriver("  Stub-POS  ", nil)
+		stub, ok := d.(*StubDriver)
+		if !ok {
+			t.Fatalf("expected *StubDriver, got %T", d)
+		}
+		printers, err := stub.ListPrinters(context.Background())
+		if err != nil {
+			t.Fatalf("ListPrinters() unexpected error: %v", err)
+		}
+		if len(printers) != 1 || printers[0].Name != "Stub-POS" || printers[0].DriverType != "stub" {
+			t.Fatalf("unexpected stub printers: %+v", printers)
+		}
+	})
+
+	t.Run("empty stub printer delegates to native platform driver", func(t *testing.T) {
+		d := NewDefaultDriver("   ", nil)
+		expected := NewPlatformDriver(nil)
+		if reflect.TypeOf(d) != reflect.TypeOf(expected) {
+			t.Fatalf("NewDefaultDriver(\"\") returned %T, want %T", d, expected)
+		}
+		if got := d.DetectOS(); got != runtime.GOOS {
+			t.Fatalf("DetectOS() = %q, want %q", got, runtime.GOOS)
 		}
 	})
 }
