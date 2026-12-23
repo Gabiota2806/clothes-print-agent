@@ -40,6 +40,11 @@ jobs:
             exit 1
           fi
 
+      - name: Validate Linux shell scripts
+        if: runner.os == 'Linux'
+        shell: bash
+        run: bash -n packaging/linux/build-deb.sh packaging/linux/install.sh
+
       - name: Run go vet
         run: go vet ./...
 
@@ -51,8 +56,43 @@ jobs:
         if: runner.os == 'Windows'
         run: go test -v -count=1 ./...
 
+      - name: Validate Debian package build (Linux)
+        if: runner.os == 'Linux'
+        shell: bash
+        env:
+          CGO_ENABLED: "0"
+        run: |
+          go build -o /tmp/clothes-print-agent ./cmd/agent
+          ./packaging/linux/build-deb.sh 0.0.0-ci /tmp/clothes-print-agent /tmp/clothes-print-agent-ci.deb
+          dpkg-deb --info /tmp/clothes-print-agent-ci.deb
+          dpkg-deb --contents /tmp/clothes-print-agent-ci.deb
+          rm -f /tmp/clothes-print-agent /tmp/clothes-print-agent-ci.deb
+
+      - name: Validate Inno Setup script (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        env:
+          CGO_ENABLED: "0"
+        run: |
+          $iscc = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) {
+            $cmd = Get-Command ISCC.exe -ErrorAction SilentlyContinue
+            if ($cmd) { $iscc = $cmd.Source } else { throw "ISCC.exe not found" }
+          }
+          New-Item -ItemType Directory -Force -Path "$env:RUNNER_TEMP\pkg\tools" | Out-Null
+          go build -ldflags "-H=windowsgui" -o "$env:RUNNER_TEMP\pkg\clothes-print-agent.exe" ./cmd/agent
+          Set-Content -Path "$env:RUNNER_TEMP\pkg\tools\SumatraPDF.exe" -Value "ci-placeholder"
+          & $iscc `
+            "/DAppVersion=0.0.0-ci" `
+            "/DBinaryPath=$env:RUNNER_TEMP\pkg\clothes-print-agent.exe" `
+            "/DSumatraPath=$env:RUNNER_TEMP\pkg\tools\SumatraPDF.exe" `
+            "/DIconPath=$PWD\internal\tray\assets\icon.ico" `
+            "/DOutputDir=$env:RUNNER_TEMP\pkg\out" `
+            packaging\windows\installer.iss
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
   cross-build:
-    name: Cross-build Verification
+    name: Cross-build Verification (CGO_ENABLED=0)
     runs-on: ubuntu-latest
 
     steps:
@@ -66,22 +106,26 @@ jobs:
 
       - name: Vet and build Windows (amd64)
         env:
+          CGO_ENABLED: "0"
           GOOS: windows
           GOARCH: amd64
         run: |
           go vet ./...
           go build ./...
+          go build -ldflags "-H=windowsgui" -o /tmp/clothes-print-agent-windows.exe ./cmd/agent
           go test -c -o /tmp/driver_windows_test.exe ./internal/driver
-          rm -f /tmp/driver_windows_test.exe
+          rm -f /tmp/clothes-print-agent-windows.exe /tmp/driver_windows_test.exe
 
       - name: Build Linux (amd64)
         env:
+          CGO_ENABLED: "0"
           GOOS: linux
           GOARCH: amd64
         run: go build ./...
 
       - name: Build macOS (arm64)
         env:
+          CGO_ENABLED: "0"
           GOOS: darwin
           GOARCH: arm64
         run: go build ./...

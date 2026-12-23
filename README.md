@@ -1,6 +1,6 @@
 # clothes-print-agent
 
-Agente local de impresión multiplataforma (Windows / Linux / macOS) para **Clothes System**. Expone una API HTTP local en `127.0.0.1:19191` sin dependencias externas (solo biblioteca estándar de Go 1.24).
+Agente local de impresión multiplataforma (Windows / Linux / macOS) para **Clothes System**. Expone una API HTTP local en `127.0.0.1:19191` con interfaz en bandeja del sistema (System Tray), protección de instancia única e instaladores automatizados para Windows y Linux (`CGO_ENABLED=0` en Linux y Windows).
 
 ## Filosofía: «Agente Tonto, Servidor Inteligente»
 
@@ -17,9 +17,13 @@ Toda la lógica de negocio, plantillas de tickets/etiquetas y generación de byt
 cmd/agent/              Entrypoint CLI, flags, logging slog y apagado graceful
 internal/config/        Carga y validación de config.json, variables de entorno y bind estricto
 internal/driver/        Interfaz PrinterDriver, factory por SO (build tags), CupsUnixAdapter (Linux/macOS vía CUPS), WindowsSpoolerAdapter (Windows vía WinSpool + SumatraPDF silencioso) y StubDriver
+internal/instance/      Guardia de instancia única (flock en Unix, mutex nombrado Win32 en Windows)
 internal/jobs/          Deduplicador en memoria por job_id (TTL de 3s, release en error)
-internal/security/      Middleware CORS/PNA estricto y emparejamiento (código 6 dígitos + SHA-256)
+internal/security/      Middleware CORS/PNA estricto y emparejamiento (código 6 dígitos + SHA-256 + hook OnChange)
 internal/server/        Router HTTP /v1/* y validación estricta de payloads
+internal/tray/          Controlador de bandeja (Adapter TrayBackend sobre fyne.io/systray, modo headless y Strategy Clipboard)
+packaging/linux/        Unidad systemd --user, entrada .desktop, build-deb.sh e install.sh sin sudo
+packaging/windows/      Script Inno Setup 6 (installer.iss) con auto-inicio HKCU y aviso de licencia SumatraPDF
 ```
 
 ## Endpoints HTTP
@@ -90,6 +94,7 @@ curl -X POST http://127.0.0.1:19191/v1/drawer/open \
 | `--allow-dev-tunnels` | `false` | Permite orígenes `https://*.trycloudflare.com` |
 | `--stub-printer` | `""` | Expone una impresora virtual stub con el nombre indicado (si se omite, usa automáticamente el driver nativo CUPS en Linux/macOS o WinSpool en Windows) |
 | `--sumatra-path` | `""` | Ruta explícita opcional a `SumatraPDF.exe` para impresión PDF silenciosa en Windows |
+| `--headless` | `false` | Ejecuta el agente sin ícono en la bandeja del sistema (también se activa automáticamente si no hay sesión gráfica/D-Bus) |
 | `--version` | `false` | Imprime la versión compilada y finaliza |
 
 ## Variables de entorno
@@ -97,6 +102,7 @@ curl -X POST http://127.0.0.1:19191/v1/drawer/open \
 - `AGENT_ALLOWED_ORIGINS`: orígenes CORS adicionales separados por coma.
 - `AGENT_ALLOW_DEV_TUNNELS`: si vale `true`, habilita `https://*.trycloudflare.com`.
 - `AGENT_SUMATRA_PATH`: ruta explícita opcional a `SumatraPDF.exe` en Windows (sobrescrita por `--sumatra-path`).
+- `AGENT_HEADLESS`: si vale `true`, desactiva la bandeja del sistema.
 
 ## Formato de `config.json`
 
@@ -136,8 +142,24 @@ go run ./cmd/agent --stub-printer POS-80 --allow-dev-tunnels
 # Build local
 go build -o bin/clothes-print-agent ./cmd/agent
 
-# Compilación cruzada
-GOOS=windows GOARCH=amd64 go build -o bin/clothes-print-agent-windows-amd64.exe ./cmd/agent
-GOOS=linux   GOARCH=amd64 go build -o bin/clothes-print-agent-linux-amd64 ./cmd/agent
-GOOS=darwin  GOARCH=arm64 go build -o bin/clothes-print-agent-darwin-arm64 ./cmd/agent
+# Compilación cruzada (CGO_ENABLED=0)
+CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -ldflags "-H=windowsgui" -o bin/clothes-print-agent-windows-amd64.exe ./cmd/agent
+CGO_ENABLED=0 GOOS=linux   GOARCH=amd64 go build -o bin/clothes-print-agent-linux-amd64 ./cmd/agent
+CGO_ENABLED=0 GOOS=darwin  GOARCH=arm64 go build -o bin/clothes-print-agent-darwin-arm64 ./cmd/agent
 ```
+
+## Instalación en equipos de mostrador (Releases)
+
+Los artefactos se publican con nombres estables en GitHub Releases (`releases/latest/download/`) junto con `SHA256SUMS.txt`:
+
+- **Windows 10/11 (`.exe` sin UAC):** `clothes-print-agent-windows-amd64-setup.exe` (instalador Inno Setup por usuario en `%LOCALAPPDATA%\ClothesPrintAgent`, auto-inicio en `HKCU\...\Run` y `tools\SumatraPDF.exe` incluido para etiquetas PDF silenciosas).
+- **Linux Mint / Ubuntu (`.deb`):** `clothes-print-agent-linux-amd64.deb` (`sudo apt install ./clothes-print-agent-linux-amd64.deb` — instala `/usr/bin/clothes-print-agent`, servicio `systemd --user` global y recomienda `cups-client` + `xclip | xsel | wl-clipboard`).
+- **Linux portable sin `sudo`:** `install-linux.sh` (instala en `~/.local/bin/clothes-print-agent` y habilita `systemd --user`; soporta `--uninstall`).
+
+## Bandeja del Sistema (System Tray)
+
+- Muestra estado del servicio (`Activo`, `127.0.0.1:19191` y cantidad de navegadores vinculados).
+- **Copiar código:** copia el código de 6 dígitos al portapapeles (auto-renueva si venció o le quedan menos de 30 s).
+- **Generar nuevo código:** fuerza la rotación manual del código de vinculación.
+- **Impresoras detectadas:** submenú dinámico (hasta 20 entradas) + acción **Actualizar impresoras**.
+- **Salir:** apaga ordenadamente el servidor HTTP local y cierra el ícono.

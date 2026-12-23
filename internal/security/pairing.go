@@ -65,6 +65,7 @@ type PairingManager struct {
 	codeExpiresAt  time.Time
 	failedAttempts int
 	tokens         []TokenRecord
+	onChange       func()
 }
 
 // NewPairingManager creates a PairingManager, loading any existing tokens file and generating an initial pairing code.
@@ -116,24 +117,44 @@ func (m *PairingManager) ActiveCode() (code string, expiresAt time.Time) {
 	return m.code, m.codeExpiresAt
 }
 
+// SetOnChange registers a callback invoked after pairing state changes
+// (code regeneration, successful pairing, or rotation after max failed attempts).
+// The callback is always invoked outside the manager's mutex lock.
+func (m *PairingManager) SetOnChange(fn func()) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.onChange = fn
+}
+
+func notifyChange(fn func()) {
+	if fn != nil {
+		fn()
+	}
+}
+
 // RegenerateCode generates a fresh 6-digit pairing code, refreshes its TTL, and resets failed attempts.
 func (m *PairingManager) RegenerateCode() (code string, expiresAt time.Time, err error) {
 	m.mu.Lock()
-	defer m.mu.Unlock()
-
 	if err := m.rotateCodeLocked(m.clock()); err != nil {
+		m.mu.Unlock()
 		return "", time.Time{}, err
 	}
-	return m.code, m.codeExpiresAt, nil
+	code = m.code
+	expiresAt = m.codeExpiresAt
+	cb := m.onChange
+	m.mu.Unlock()
+
+	notifyChange(cb)
+	return code, expiresAt, nil
 }
 
 // Pair validates the pairing code and, on success, mints, persists, and returns a new 256-bit hex token.
 func (m *PairingManager) Pair(code, label, origin string) (rawToken string, err error) {
 	m.mu.Lock()
-	defer m.mu.Unlock()
 
 	now := m.clock()
 	if now.After(m.codeExpiresAt) {
+		m.mu.Unlock()
 		return "", ErrExpiredCode
 	}
 
@@ -143,20 +164,29 @@ func (m *PairingManager) Pair(code, label, origin string) (rawToken string, err 
 			if rotErr := m.rotateCodeLocked(now); rotErr != nil {
 				m.code = ""
 				m.failedAttempts = 0
+				cb := m.onChange
+				m.mu.Unlock()
+				notifyChange(cb)
 				return "", fmt.Errorf("rotate pairing code after max attempts: %w", rotErr)
 			}
+			cb := m.onChange
+			m.mu.Unlock()
+			notifyChange(cb)
 			return "", ErrTooManyAttempts
 		}
+		m.mu.Unlock()
 		return "", ErrInvalidCode
 	}
 
 	rawToken, err = generateRandomHex(tokenByteLen)
 	if err != nil {
+		m.mu.Unlock()
 		return "", fmt.Errorf("generate token: %w", err)
 	}
 
 	id, err := generateRandomHex(tokenIDByteLen)
 	if err != nil {
+		m.mu.Unlock()
 		return "", fmt.Errorf("generate token id: %w", err)
 	}
 
@@ -177,15 +207,22 @@ func (m *PairingManager) Pair(code, label, origin string) (rawToken string, err 
 	if err := m.persistTokensLocked(); err != nil {
 		m.tokens[prevLen] = TokenRecord{}
 		m.tokens = m.tokens[:prevLen]
+		m.mu.Unlock()
 		return "", fmt.Errorf("persist tokens: %w", err)
 	}
 
 	if err := m.rotateCodeLocked(now); err != nil {
 		m.code = ""
 		m.failedAttempts = 0
+		cb := m.onChange
+		m.mu.Unlock()
+		notifyChange(cb)
 		return rawToken, fmt.Errorf("rotate pairing code after pairing: %w", err)
 	}
 
+	cb := m.onChange
+	m.mu.Unlock()
+	notifyChange(cb)
 	return rawToken, nil
 }
 

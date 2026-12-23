@@ -1,0 +1,13 @@
+[Unit]
+Description=Clothes Print Agent - Local Thermal Printer Bridge
+Documentation=https://github.com/Gabiota2806/clothes-print-agent
+After=network.target
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/clothes-print-agent
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=default.target

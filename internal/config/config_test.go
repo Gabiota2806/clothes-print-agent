@@ -255,3 +255,53 @@ func TestLoadSumatraPathPrecedence(t *testing.T) {
 		}
 	})
 }
+
+func TestLoadHeadlessMode(t *testing.T) {
+	t.Run("defaults to false", func(t *testing.T) {
+		t.Setenv("AGENT_HEADLESS", "")
+		cfg, err := Load(LoadOptions{ConfigDir: t.TempDir()})
+		if err != nil {
+			t.Fatalf("Load() unexpected error: %v", err)
+		}
+		if cfg.Headless {
+			t.Fatal("Headless = true, want false")
+		}
+	})
+
+	t.Run("enabled via config file", func(t *testing.T) {
+		t.Setenv("AGENT_HEADLESS", "")
+		dir := t.TempDir()
+		if err := os.WriteFile(filepath.Join(dir, "config.json"), []byte(`{"headless": true}`), 0o600); err != nil {
+			t.Fatalf("write config.json: %v", err)
+		}
+		cfg, err := Load(LoadOptions{ConfigDir: dir})
+		if err != nil {
+			t.Fatalf("Load() unexpected error: %v", err)
+		}
+		if !cfg.Headless {
+			t.Fatal("Headless = false, want true")
+		}
+	})
+
+	t.Run("enabled via env", func(t *testing.T) {
+		t.Setenv("AGENT_HEADLESS", "true")
+		cfg, err := Load(LoadOptions{ConfigDir: t.TempDir()})
+		if err != nil {
+			t.Fatalf("Load() unexpected error: %v", err)
+		}
+		if !cfg.Headless {
+			t.Fatal("Headless = false, want true")
+		}
+	})
+
+	t.Run("enabled via option", func(t *testing.T) {
+		t.Setenv("AGENT_HEADLESS", "")
+		cfg, err := Load(LoadOptions{ConfigDir: t.TempDir(), Headless: true})
+		if err != nil {
+			t.Fatalf("Load() unexpected error: %v", err)
+		}
+		if !cfg.Headless {
+			t.Fatal("Headless = false, want true")
+		}
+	})
+}

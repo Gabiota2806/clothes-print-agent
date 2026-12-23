@@ -1,0 +1,229 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*.*.*"
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version string for dry-run build (without leading v)"
+        required: false
+        default: "0.0.0-dryrun"
+        type: string
+      publish_release:
+        description: "Publish GitHub Release (only valid when triggered on a v*.*.* tag)"
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: write
+
+env:
+  PROD_ORIGINS: "https://vgmclothes.com,https://www.vgmclothes.com"
+  SUMATRA_VERSION: "3.5.2"
+  SUMATRA_URL: "https://www.sumatrapdfreader.org/dl/rel/3.5.2/SumatraPDF-3.5.2-64.zip"
+  SUMATRA_SHA256: "66ccb395c9184dce6822dfbb9970c877383b3ead6d9417b5106a844aac512989"
+
+jobs:
+  test:
+    name: Verify Tests (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: true
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: "1.24"
+
+      - name: Run go vet
+        run: go vet ./...
+
+      - name: Run tests (Linux with race detector)
+        if: runner.os == 'Linux'
+        run: go test -race -count=1 ./...
+
+      - name: Run tests (Windows)
+        if: runner.os == 'Windows'
+        run: go test -count=1 ./...
+
+  build-linux:
+    name: Build Linux (amd64 + .deb)
+    runs-on: ubuntu-latest
+    needs: test
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: "1.24"
+
+      - name: Resolve version
+        id: meta
+        shell: bash
+        run: |
+          if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
+            echo "version=${GITHUB_REF_NAME#v}" >> "${GITHUB_OUTPUT}"
+          else
+            VER="${{ github.event.inputs.version }}"
+            echo "version=${VER:-0.0.0-dryrun}" >> "${GITHUB_OUTPUT}"
+          fi
+
+      - name: Build Linux binary and Debian package
+        shell: bash
+        env:
+          CGO_ENABLED: "0"
+          GOOS: linux
+          GOARCH: amd64
+          VERSION: ${{ steps.meta.outputs.version }}
+        run: |
+          mkdir -p dist
+          LDFLAGS="-s -w -X github.com/Gabiota2806/clothes-print-agent/internal/config.Version=${VERSION} -X github.com/Gabiota2806/clothes-print-agent/internal/config.DefaultProductionOrigins=${PROD_ORIGINS}"
+          go build -trimpath -ldflags "${LDFLAGS}" -o dist/clothes-print-agent-linux-amd64 ./cmd/agent
+          ./packaging/linux/build-deb.sh "${VERSION}" dist/clothes-print-agent-linux-amd64 dist/clothes-print-agent-linux-amd64.deb
+          cp packaging/linux/install.sh dist/install-linux.sh
+          chmod 0755 dist/install-linux.sh
+          dpkg-deb --info dist/clothes-print-agent-linux-amd64.deb
+
+      - name: Upload Linux release artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-linux
+          path: dist/*
+          if-no-files-found: error
+
+  build-windows:
+    name: Build Windows (amd64 + Inno Setup .exe)
+    runs-on: windows-latest
+    needs: test
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: "1.24"
+
+      - name: Resolve version
+        id: meta
+        shell: pwsh
+        run: |
+          if ($env:GITHUB_REF -like "refs/tags/v*") {
+            $ver = $env:GITHUB_REF_NAME -replace '^v', ''
+          } else {
+            $ver = "${{ github.event.inputs.version }}"
+            if ([string]::IsNullOrWhiteSpace($ver)) { $ver = "0.0.0-dryrun" }
+          }
+          "version=$ver" >> $env:GITHUB_OUTPUT
+
+      - name: Build Windows binary
+        shell: pwsh
+        env:
+          CGO_ENABLED: "0"
+          GOOS: windows
+          GOARCH: amd64
+          VERSION: ${{ steps.meta.outputs.version }}
+        run: |
+          New-Item -ItemType Directory -Force -Path dist | Out-Null
+          $ldflags = "-s -w -H=windowsgui -X github.com/Gabiota2806/clothes-print-agent/internal/config.Version=$env:VERSION -X github.com/Gabiota2806/clothes-print-agent/internal/config.DefaultProductionOrigins=$env:PROD_ORIGINS"
+          go build -trimpath -ldflags $ldflags -o dist\clothes-print-agent-windows-amd64.exe ./cmd/agent
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Download and verify SumatraPDF portable
+        shell: pwsh
+        run: |
+          $zipPath = "$env:RUNNER_TEMP\SumatraPDF.zip"
+          $extractDir = "$env:RUNNER_TEMP\sumatra"
+          Invoke-WebRequest -Uri $env:SUMATRA_URL -OutFile $zipPath -UseBasicParsing
+          $actual = (Get-FileHash -Path $zipPath -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($actual -ne $env:SUMATRA_SHA256.ToLowerInvariant()) {
+            throw "SumatraPDF SHA-256 mismatch! expected=$env:SUMATRA_SHA256 actual=$actual"
+          }
+          Expand-Archive -Path $zipPath -DestinationPath $extractDir -Force
+          $exe = Get-ChildItem -Path $extractDir -Filter "SumatraPDF*.exe" | Select-Object -First 1
+          if (-not $exe) { throw "SumatraPDF executable not found inside archive" }
+          New-Item -ItemType Directory -Force -Path "$env:RUNNER_TEMP\tools" | Out-Null
+          Copy-Item -Path $exe.FullName -Destination "$env:RUNNER_TEMP\tools\SumatraPDF.exe" -Force
+
+      - name: Build Inno Setup installer
+        shell: pwsh
+        env:
+          VERSION: ${{ steps.meta.outputs.version }}
+        run: |
+          $iscc = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) {
+            $cmd = Get-Command ISCC.exe -ErrorAction SilentlyContinue
+            if ($cmd) { $iscc = $cmd.Source } else { throw "ISCC.exe not found" }
+          }
+          & $iscc `
+            "/DAppVersion=$env:VERSION" `
+            "/DBinaryPath=$PWD\dist\clothes-print-agent-windows-amd64.exe" `
+            "/DSumatraPath=$env:RUNNER_TEMP\tools\SumatraPDF.exe" `
+            "/DIconPath=$PWD\internal\tray\assets\icon.ico" `
+            "/DOutputDir=$PWD\dist" `
+            "/DOutputBaseFilename=clothes-print-agent-windows-amd64-setup" `
+            packaging\windows\installer.iss
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Upload Windows release artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-windows
+          path: dist/*
+          if-no-files-found: error
+
+  release:
+    name: Checksums & GitHub Release
+    runs-on: ubuntu-latest
+    needs: [build-linux, build-windows]
+
+    steps:
+      - name: Download Linux artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: release-linux
+          path: dist
+
+      - name: Download Windows artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: release-windows
+          path: dist
+
+      - name: Generate SHA256SUMS.txt
+        shell: bash
+        run: |
+          chmod 0755 dist/clothes-print-agent-linux-amd64 dist/install-linux.sh
+          (
+            cd dist
+            rm -f SHA256SUMS.txt
+            sha256sum * > SHA256SUMS.txt
+          )
+          cat dist/SHA256SUMS.txt
+
+      - name: Upload combined release bundle artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-bundle
+          path: dist/*
+          if-no-files-found: error
+
+      - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          files: dist/*
