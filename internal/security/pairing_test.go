@@ -285,3 +285,77 @@ func TestPairingConcurrentValidateAndPair(t *testing.T) {
 
 	wg.Wait()
 }
+
+func TestPairingOnChangeCallbacks(t *testing.T) {
+	clock := newFakeClock(time.Date(2026, 12, 23, 12, 0, 0, 0, time.UTC))
+	tokensFile := filepath.Join(t.TempDir(), "tokens.json")
+
+	mgr, err := NewPairingManager(PairingManagerOptions{
+		TokensFile: tokensFile,
+		Clock:      clock.Now,
+	})
+	if err != nil {
+		t.Fatalf("NewPairingManager: %v", err)
+	}
+
+	var (
+		mu         sync.Mutex
+		calls      int
+		lastCode   string
+		lastPaired int
+	)
+	mgr.SetOnChange(func() {
+		// Calling read methods inside the callback verifies the mutex is unlocked before notifying.
+		code, _ := mgr.ActiveCode()
+		paired := mgr.PairedCount()
+		mu.Lock()
+		calls++
+		lastCode = code
+		lastPaired = paired
+		mu.Unlock()
+	})
+
+	regenCode, _, err := mgr.RegenerateCode()
+	if err != nil {
+		t.Fatalf("RegenerateCode failed: %v", err)
+	}
+	mu.Lock()
+	if calls != 1 || lastCode != regenCode || lastPaired != 0 {
+		t.Fatalf("after RegenerateCode: calls=%d code=%q (want %q) paired=%d", calls, lastCode, regenCode, lastPaired)
+	}
+	mu.Unlock()
+
+	if _, err := mgr.Pair(regenCode, "POS 1", "http://localhost:8000"); err != nil {
+		t.Fatalf("Pair failed: %v", err)
+	}
+	mu.Lock()
+	if calls != 2 || lastPaired != 1 || lastCode == regenCode {
+		t.Fatalf("after Pair: calls=%d paired=%d lastCode=%q regenCode=%q", calls, lastPaired, lastCode, regenCode)
+	}
+	activeAfterPair := lastCode
+	mu.Unlock()
+
+	wrongCode := "000000"
+	if wrongCode == activeAfterPair {
+		wrongCode = "999999"
+	}
+	for i := 1; i <= 4; i++ {
+		if _, err := mgr.Pair(wrongCode, "Attacker", "http://localhost"); !errors.Is(err, ErrInvalidCode) {
+			t.Fatalf("attempt %d: expected ErrInvalidCode, got %v", i, err)
+		}
+	}
+	mu.Lock()
+	if calls != 2 {
+		t.Fatalf("expected no callback before max attempts, got calls=%d", calls)
+	}
+	mu.Unlock()
+
+	if _, err := mgr.Pair(wrongCode, "Attacker", "http://localhost"); !errors.Is(err, ErrTooManyAttempts) {
+		t.Fatalf("attempt 5: expected ErrTooManyAttempts, got %v", err)
+	}
+	mu.Lock()
+	if calls != 3 || lastCode == activeAfterPair || lastPaired != 1 {
+		t.Fatalf("after ErrTooManyAttempts: calls=%d lastCode=%q activeAfterPair=%q paired=%d", calls, lastCode, activeAfterPair, lastPaired)
+	}
+	mu.Unlock()
+}

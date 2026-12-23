@@ -1,0 +1,21 @@
+SumatraPDF 3.5.2 (64-bit portable) — Third-Party License Notice
+================================================================
+
+This installer bundles the unmodified executable SumatraPDF.exe (v3.5.2, 64-bit)
+under tools\SumatraPDF.exe strictly as an external command-line utility for
+silent PDF label printing on Windows.
+
+SumatraPDF is free software licensed under the GNU General Public License,
+version 3 (GPLv3).
+
+Official Website:
+  https://www.sumatrapdfreader.org/
+
+Official Source Code:
+  https://github.com/sumatrapdfreader/sumatrapdf
+
+Full Text of the GNU General Public License v3:
+  https://www.gnu.org/licenses/gpl-3.0.txt
+
+Clothes Print Agent invokes SumatraPDF.exe solely as a separate child process
+using its documented command-line printing options (-silent -print-to).

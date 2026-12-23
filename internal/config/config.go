@@ -45,6 +45,7 @@ type Config struct {
 	MaxPairingAttempts int
 	StubPrinter        string
 	SumatraPath        string
+	Headless           bool
 }
 
 // LoadOptions supplies explicit overrides when loading Config.
@@ -55,6 +56,7 @@ type LoadOptions struct {
 	AllowDevTunnels bool
 	StubPrinter     string
 	SumatraPath     string
+	Headless        bool
 }
 
 type fileConfig struct {
@@ -62,6 +64,7 @@ type fileConfig struct {
 	AllowedOrigins  []string `json:"allowed_origins"`
 	AllowDevTunnels bool     `json:"allow_dev_tunnels"`
 	SumatraPath     string   `json:"sumatra_path"`
+	Headless        bool     `json:"headless"`
 }
 
 // ValidateListenAddr ensures addr binds strictly to IPv4 loopback 127.0.0.1
@@ -132,6 +135,9 @@ func Load(opts LoadOptions) (Config, error) {
 	envAllowDevTunnels := strings.EqualFold(strings.TrimSpace(os.Getenv("AGENT_ALLOW_DEV_TUNNELS")), "true")
 	allowDevTunnels := fc.AllowDevTunnels || opts.AllowDevTunnels || envAllowDevTunnels
 
+	envHeadless := strings.EqualFold(strings.TrimSpace(os.Getenv("AGENT_HEADLESS")), "true")
+	headless := fc.Headless || opts.Headless || envHeadless
+
 	var rawOrigins []string
 	rawOrigins = append(rawOrigins, DefaultAllowedOrigins()...)
 	rawOrigins = append(rawOrigins, fc.AllowedOrigins...)
@@ -160,6 +166,7 @@ func Load(opts LoadOptions) (Config, error) {
 		MaxPairingAttempts: DefaultMaxPairingAttempts,
 		StubPrinter:        strings.TrimSpace(opts.StubPrinter),
 		SumatraPath:        sumatraPath,
+		Headless:           headless,
 	}, nil
 }
 
