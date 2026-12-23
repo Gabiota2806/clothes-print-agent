@@ -6,6 +6,8 @@ El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/).
 
 ## [Unreleased]
 
+## [1.0.0] - 2026-12-23
+
 ### Added
 - **System Tray, Auto-Inicio e Instaladores en GitHub Releases (`TASK-184` / `VC-292`)**:
   - Interfaz en bandeja del sistema (`internal/tray`) sobre `fyne.io/systray v1.12.2` (`CGO_ENABLED=0` en Linux D-Bus `StatusNotifierItem` y Windows Win32) encapsulada tras el Adapter `TrayBackend`, con modo `--headless` / `AGENT_HEADLESS` y degradación automática cuando no hay sesión gráfica ni D-Bus disponible.
