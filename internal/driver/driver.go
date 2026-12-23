@@ -5,6 +5,7 @@ import (
 	"errors"
 	"log/slog"
 	"runtime"
+	"strings"
 )
 
 var (
@@ -12,6 +13,8 @@ var (
 	ErrPrinterNotFound = errors.New("printer not found")
 	// ErrInvalidInput indicates invalid print job arguments (copies or payload).
 	ErrInvalidInput = errors.New("invalid driver input")
+	// ErrDriverUnavailable indicates the OS printing subsystem or CLI tools are unavailable.
+	ErrDriverUnavailable = errors.New("printer driver unavailable")
 )
 
 // PrinterInfo describes a discovered printer exposed by a PrinterDriver.
@@ -34,6 +37,15 @@ type PrinterDriver interface {
 	ListPrinters(ctx context.Context) ([]PrinterInfo, error)
 	PrintRaw(ctx context.Context, printerName string, data []byte, copies int) error
 	PrintPdf(ctx context.Context, printerName string, data []byte, paper PaperSize, copies int) error
+}
+
+// NewDefaultDriver returns a StubDriver when stubPrinter is non-empty,
+// otherwise delegates to the OS-native platform driver.
+func NewDefaultDriver(stubPrinter string, logger *slog.Logger) PrinterDriver {
+	if trimmed := strings.TrimSpace(stubPrinter); trimmed != "" {
+		return NewStubDriver(trimmed, logger)
+	}
+	return NewPlatformDriver(logger)
 }
 
 // StubDriver is an in-memory PrinterDriver used for development and testing.
