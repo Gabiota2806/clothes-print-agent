@@ -44,6 +44,7 @@ type Config struct {
 	DeduplicationTTL   time.Duration
 	MaxPairingAttempts int
 	StubPrinter        string
+	SumatraPath        string
 }
 
 // LoadOptions supplies explicit overrides when loading Config.
@@ -53,12 +54,14 @@ type LoadOptions struct {
 	AllowedOrigins  []string
 	AllowDevTunnels bool
 	StubPrinter     string
+	SumatraPath     string
 }
 
 type fileConfig struct {
 	ListenAddr      string   `json:"listen_addr"`
 	AllowedOrigins  []string `json:"allowed_origins"`
 	AllowDevTunnels bool     `json:"allow_dev_tunnels"`
+	SumatraPath     string   `json:"sumatra_path"`
 }
 
 // ValidateListenAddr ensures addr binds strictly to IPv4 loopback 127.0.0.1
@@ -138,6 +141,14 @@ func Load(opts LoadOptions) (Config, error) {
 		rawOrigins = append(rawOrigins, DevTunnelOriginPattern)
 	}
 
+	sumatraPath := strings.TrimSpace(fc.SumatraPath)
+	if v := strings.TrimSpace(os.Getenv("AGENT_SUMATRA_PATH")); v != "" {
+		sumatraPath = v
+	}
+	if v := strings.TrimSpace(opts.SumatraPath); v != "" {
+		sumatraPath = v
+	}
+
 	return Config{
 		ListenAddr:         listenAddr,
 		AllowedOrigins:     normalizeAndDedupe(rawOrigins),
@@ -148,6 +159,7 @@ func Load(opts LoadOptions) (Config, error) {
 		DeduplicationTTL:   DefaultDeduplicationTTL,
 		MaxPairingAttempts: DefaultMaxPairingAttempts,
 		StubPrinter:        strings.TrimSpace(opts.StubPrinter),
+		SumatraPath:        sumatraPath,
 	}, nil
 }
 

@@ -1,11 +1,17 @@
-//go:build !linux && !darwin
+//go:build !linux && !darwin && !windows
 
 package driver
 
 import "log/slog"
 
-// NewPlatformDriver provides a temporary StubDriver fallback on platforms
-// whose native driver adapter has not been implemented yet (e.g. Windows until TASK-183).
+// NewPlatformDriver provides a StubDriver fallback on platforms
+// without a native driver adapter.
 func NewPlatformDriver(logger *slog.Logger) PrinterDriver {
+	return NewPlatformDriverWithOptions(PlatformOptions{}, logger)
+}
+
+// NewPlatformDriverWithOptions provides a StubDriver fallback on platforms
+// without a native driver adapter.
+func NewPlatformDriverWithOptions(_ PlatformOptions, logger *slog.Logger) PrinterDriver {
 	return NewStubDriver("", logger)
 }

@@ -188,3 +188,70 @@ func TestLoadRejectsInvalidListenAddr(t *testing.T) {
 		t.Fatal("Load() expected error for 0.0.0.0:19191, got nil")
 	}
 }
+
+func TestLoadSumatraPathPrecedence(t *testing.T) {
+	t.Setenv("AGENT_ALLOWED_ORIGINS", "")
+	t.Setenv("AGENT_ALLOW_DEV_TUNNELS", "")
+
+	t.Run("defaults to empty", func(t *testing.T) {
+		t.Setenv("AGENT_SUMATRA_PATH", "")
+		cfg, err := Load(LoadOptions{ConfigDir: t.TempDir()})
+		if err != nil {
+			t.Fatalf("Load() unexpected error: %v", err)
+		}
+		if cfg.SumatraPath != "" {
+			t.Fatalf("SumatraPath = %q, want empty", cfg.SumatraPath)
+		}
+	})
+
+	t.Run("config file value is trimmed", func(t *testing.T) {
+		t.Setenv("AGENT_SUMATRA_PATH", "")
+		dir := t.TempDir()
+		if err := os.WriteFile(filepath.Join(dir, "config.json"), []byte(`{"sumatra_path": "  C:\\Tools\\SumatraPDF.exe  "}`), 0o600); err != nil {
+			t.Fatalf("write config.json: %v", err)
+		}
+
+		cfg, err := Load(LoadOptions{ConfigDir: dir})
+		if err != nil {
+			t.Fatalf("Load() unexpected error: %v", err)
+		}
+		if cfg.SumatraPath != `C:\Tools\SumatraPDF.exe` {
+			t.Fatalf("SumatraPath = %q, want %q", cfg.SumatraPath, `C:\Tools\SumatraPDF.exe`)
+		}
+	})
+
+	t.Run("env overrides config file", func(t *testing.T) {
+		t.Setenv("AGENT_SUMATRA_PATH", `  D:\Env\SumatraPDF.exe  `)
+		dir := t.TempDir()
+		if err := os.WriteFile(filepath.Join(dir, "config.json"), []byte(`{"sumatra_path": "C:\\File\\SumatraPDF.exe"}`), 0o600); err != nil {
+			t.Fatalf("write config.json: %v", err)
+		}
+
+		cfg, err := Load(LoadOptions{ConfigDir: dir})
+		if err != nil {
+			t.Fatalf("Load() unexpected error: %v", err)
+		}
+		if cfg.SumatraPath != `D:\Env\SumatraPDF.exe` {
+			t.Fatalf("SumatraPath = %q, want %q", cfg.SumatraPath, `D:\Env\SumatraPDF.exe`)
+		}
+	})
+
+	t.Run("option overrides env and config file", func(t *testing.T) {
+		t.Setenv("AGENT_SUMATRA_PATH", `D:\Env\SumatraPDF.exe`)
+		dir := t.TempDir()
+		if err := os.WriteFile(filepath.Join(dir, "config.json"), []byte(`{"sumatra_path": "C:\\File\\SumatraPDF.exe"}`), 0o600); err != nil {
+			t.Fatalf("write config.json: %v", err)
+		}
+
+		cfg, err := Load(LoadOptions{
+			ConfigDir:   dir,
+			SumatraPath: `  E:\Flag\SumatraPDF.exe  `,
+		})
+		if err != nil {
+			t.Fatalf("Load() unexpected error: %v", err)
+		}
+		if cfg.SumatraPath != `E:\Flag\SumatraPDF.exe` {
+			t.Fatalf("SumatraPath = %q, want %q", cfg.SumatraPath, `E:\Flag\SumatraPDF.exe`)
+		}
+	})
+}

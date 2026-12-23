@@ -3,7 +3,9 @@ package driver
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
+	"math"
 	"runtime"
 	"strings"
 )
@@ -39,13 +41,38 @@ type PrinterDriver interface {
 	PrintPdf(ctx context.Context, printerName string, data []byte, paper PaperSize, copies int) error
 }
 
+// PlatformOptions carries optional OS-specific driver settings.
+type PlatformOptions struct {
+	SumatraPath string
+}
+
 // NewDefaultDriver returns a StubDriver when stubPrinter is non-empty,
 // otherwise delegates to the OS-native platform driver.
 func NewDefaultDriver(stubPrinter string, logger *slog.Logger) PrinterDriver {
+	return NewDefaultDriverWithOptions(stubPrinter, PlatformOptions{}, logger)
+}
+
+// NewDefaultDriverWithOptions returns a StubDriver when stubPrinter is non-empty,
+// otherwise delegates to the OS-native platform driver configured with opts.
+func NewDefaultDriverWithOptions(stubPrinter string, opts PlatformOptions, logger *slog.Logger) PrinterDriver {
 	if trimmed := strings.TrimSpace(stubPrinter); trimmed != "" {
 		return NewStubDriver(trimmed, logger)
 	}
-	return NewPlatformDriver(logger)
+	return NewPlatformDriverWithOptions(opts, logger)
+}
+
+func validatePaperSize(paper PaperSize) error {
+	if math.IsNaN(paper.WidthMM) || math.IsInf(paper.WidthMM, 0) ||
+		math.IsNaN(paper.HeightMM) || math.IsInf(paper.HeightMM, 0) {
+		return fmt.Errorf("%w: paper dimensions must be finite numbers", ErrInvalidInput)
+	}
+	if paper.WidthMM < 0 || paper.HeightMM < 0 {
+		return fmt.Errorf("%w: paper dimensions must be non-negative", ErrInvalidInput)
+	}
+	if (paper.WidthMM > 0) != (paper.HeightMM > 0) {
+		return fmt.Errorf("%w: both width_mm and height_mm must be provided together", ErrInvalidInput)
+	}
+	return nil
 }
 
 // StubDriver is an in-memory PrinterDriver used for development and testing.

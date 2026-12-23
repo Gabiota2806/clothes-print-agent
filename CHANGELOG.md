@@ -7,6 +7,12 @@ El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/).
 ## [Unreleased]
 
 ### Added
+- **Adaptador WinSpool Windows (`TASK-183` / `VC-291`)**:
+  - `WindowsSpoolerAdapter` (`internal/driver/winspool_core.go`, `internal/driver/winspool_windows.go`, `internal/driver/platform_windows.go`, build tag `//go:build windows`) con carga segura de `System32\winspool.drv` vía `kernel32.dll` (`GetSystemDirectoryW`) manteniendo `0` dependencias externas en `go.mod`.
+  - Descubrimiento de impresoras locales y de red (`EnumPrintersW` Level 2 `PRINTER_INFO_2W` con `PRINTER_ENUM_LOCAL | PRINTER_ENUM_CONNECTIONS` + `GetDefaultPrinterW`), mapeo de `PRINTER_STATUS_*` / `WORK_OFFLINE` / `cJobs` a estados normalizados (`idle`, `printing`, `disabled`, `error`, `unknown`) y validación de nombres Windows (espacios, paréntesis, rutas UNC y UTF-8).
+  - Impresión RAW atómica (`OpenPrinterW`, `StartDocPrinterW` datatype `RAW`, `StartPagePrinter`, bucle de `WritePrinter` por copia con manejo de escrituras parciales, `EndPagePrinter`, `EndDocPrinter` y `AbortPrinter` ante fallo intermedio).
+  - Estrategia silenciosa PDF `SumatraPDFStrategy` (`internal/driver/pdf_windows.go`, interfaz `WindowsPDFPrinter`, `-silent -print-to "<printer>" -print-settings "noscale[,paper=<W>mm x <H>mm][,<N>x]"` con `SysProcAttr{HideWindow: true}`), archivo temporal privado (`0600`) cerrado antes de ejecutar y eliminado con `defer`, y resolución en cascada configurable (`--sumatra-path`, `AGENT_SUMATRA_PATH`, `config.json` `sumatra_path`).
+  - Suites de pruebas multiplataforma (`internal/driver/winspool_core_test.go`) y nativas Windows (`internal/driver/winspool_windows_test.go`) + workflow CI `.github/workflows/ci.yml` (`ubuntu-latest`, `windows-latest` y `cross-build`).
 - **Adaptador CUPS Linux/macOS (`TASK-182` / `VC-290`)**:
   - `CupsUnixAdapter` (`internal/driver/cups_unix.go`, build tag `//go:build linux || darwin`) con interfaz `CommandRunner` inyectable y `execCommandRunner` con timeout por defecto (`15 s`) bajo locale POSIX (`LC_ALL=C`, `LANG=C`, `LC_MESSAGES=C`) para garantizar parsing determinista en hosts no ingleses (ej. `es_AR.UTF-8`).
   - Descubrimiento de impresoras vía `lpstat -p -d`: manejo de `0` destinos sin error (`[]PrinterInfo{}`), normalización de estados (`idle`, `printing`, `disabled`, `unknown`) y detección case-insensitive de la impresora predeterminada (`DriverType: "cups"`).
