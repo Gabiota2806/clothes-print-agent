@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -195,8 +196,10 @@ func TestPairingPersistenceAndSecurity(t *testing.T) {
 	if err != nil {
 		t.Fatalf("stat tokens.json: %v", err)
 	}
-	if mode := info.Mode().Perm(); mode != 0o600 {
-		t.Fatalf("expected tokens.json mode 0600, got %04o", mode)
+	if runtime.GOOS != "windows" {
+		if mode := info.Mode().Perm(); mode != 0o600 {
+			t.Fatalf("expected tokens.json mode 0600, got %04o", mode)
+		}
 	}
 
 	contentBytes, err := os.ReadFile(tokensFile)

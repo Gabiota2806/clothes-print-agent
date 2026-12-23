@@ -16,7 +16,7 @@ Toda la lógica de negocio, plantillas de tickets/etiquetas y generación de byt
 ```text
 cmd/agent/              Entrypoint CLI, flags, logging slog y apagado graceful
 internal/config/        Carga y validación de config.json, variables de entorno y bind estricto
-internal/driver/        Interfaz PrinterDriver, factory por SO (build tags), CupsUnixAdapter (Linux/macOS vía CUPS) y StubDriver
+internal/driver/        Interfaz PrinterDriver, factory por SO (build tags), CupsUnixAdapter (Linux/macOS vía CUPS), WindowsSpoolerAdapter (Windows vía WinSpool + SumatraPDF silencioso) y StubDriver
 internal/jobs/          Deduplicador en memoria por job_id (TTL de 3s, release en error)
 internal/security/      Middleware CORS/PNA estricto y emparejamiento (código 6 dígitos + SHA-256)
 internal/server/        Router HTTP /v1/* y validación estricta de payloads
@@ -88,13 +88,15 @@ curl -X POST http://127.0.0.1:19191/v1/drawer/open \
 | `--config-dir` | Dir. de config del SO (`clothes-print-agent`) | Carpeta donde residen `config.json` y `tokens.json` |
 | `--allowed-origins` | `""` | Lista separada por comas de orígenes CORS adicionales |
 | `--allow-dev-tunnels` | `false` | Permite orígenes `https://*.trycloudflare.com` |
-| `--stub-printer` | `""` | Expone una impresora virtual stub con el nombre indicado (si se omite en Linux/macOS, usa automáticamente el driver nativo CUPS vía `lpstat`/`lp`) |
+| `--stub-printer` | `""` | Expone una impresora virtual stub con el nombre indicado (si se omite, usa automáticamente el driver nativo CUPS en Linux/macOS o WinSpool en Windows) |
+| `--sumatra-path` | `""` | Ruta explícita opcional a `SumatraPDF.exe` para impresión PDF silenciosa en Windows |
 | `--version` | `false` | Imprime la versión compilada y finaliza |
 
 ## Variables de entorno
 
 - `AGENT_ALLOWED_ORIGINS`: orígenes CORS adicionales separados por coma.
 - `AGENT_ALLOW_DEV_TUNNELS`: si vale `true`, habilita `https://*.trycloudflare.com`.
+- `AGENT_SUMATRA_PATH`: ruta explícita opcional a `SumatraPDF.exe` en Windows (sobrescrita por `--sumatra-path`).
 
 ## Formato de `config.json`
 
@@ -106,7 +108,8 @@ Ubicado en `--config-dir` (por defecto `<UserConfigDir>/clothes-print-agent/conf
   "allowed_origins": [
     "https://mi-roperia.example.com"
   ],
-  "allow_dev_tunnels": false
+  "allow_dev_tunnels": false,
+  "sumatra_path": ""
 }
 ```
 

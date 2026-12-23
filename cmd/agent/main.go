@@ -28,6 +28,7 @@ func main() {
 		allowedOrigins  string
 		allowDevTunnels bool
 		stubPrinter     string
+		sumatraPath     string
 		showVersion     bool
 	)
 
@@ -35,6 +36,7 @@ func main() {
 	flag.StringVar(&allowedOrigins, "allowed-origins", "", "Comma-separated list of additional allowed CORS origins")
 	flag.BoolVar(&allowDevTunnels, "allow-dev-tunnels", false, "Allow https://*.trycloudflare.com origins for dev tunnels")
 	flag.StringVar(&stubPrinter, "stub-printer", "", "Expose a virtual stub printer with the given name")
+	flag.StringVar(&sumatraPath, "sumatra-path", "", "Optional explicit path to SumatraPDF.exe on Windows")
 	flag.BoolVar(&showVersion, "version", false, "Print version and exit")
 	flag.Parse()
 
@@ -50,6 +52,7 @@ func main() {
 		AllowedOrigins:  parseCSV(allowedOrigins),
 		AllowDevTunnels: allowDevTunnels,
 		StubPrinter:     stubPrinter,
+		SumatraPath:     sumatraPath,
 	})
 	if err != nil {
 		logger.Error("failed to load configuration", "error", err)
@@ -68,7 +71,9 @@ func main() {
 
 	dedup := jobs.NewDeduplicator(cfg.DeduplicationTTL, nil)
 	originMatcher := security.NewOriginMatcher(cfg.AllowedOrigins)
-	drv := driver.NewDefaultDriver(cfg.StubPrinter, logger)
+	drv := driver.NewDefaultDriverWithOptions(cfg.StubPrinter, driver.PlatformOptions{
+		SumatraPath: cfg.SumatraPath,
+	}, logger)
 	driverMode := "native"
 	if cfg.StubPrinter != "" {
 		driverMode = "stub"

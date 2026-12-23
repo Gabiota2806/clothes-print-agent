@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
-	"math"
 	"os"
 	"os/exec"
 	"runtime"
@@ -303,20 +302,6 @@ func validatePrinterName(name string) error {
 		if c < 0x20 || c == 0x7F || c == ' ' || c == '\t' || c == '/' || c == '#' {
 			return fmt.Errorf("%w: printer name contains disallowed character", ErrInvalidInput)
 		}
-	}
-	return nil
-}
-
-func validatePaperSize(paper PaperSize) error {
-	if math.IsNaN(paper.WidthMM) || math.IsInf(paper.WidthMM, 0) ||
-		math.IsNaN(paper.HeightMM) || math.IsInf(paper.HeightMM, 0) {
-		return fmt.Errorf("%w: paper dimensions must be finite numbers", ErrInvalidInput)
-	}
-	if paper.WidthMM < 0 || paper.HeightMM < 0 {
-		return fmt.Errorf("%w: paper dimensions must be non-negative", ErrInvalidInput)
-	}
-	if (paper.WidthMM > 0) != (paper.HeightMM > 0) {
-		return fmt.Errorf("%w: both width_mm and height_mm must be provided together", ErrInvalidInput)
 	}
 	return nil
 }
