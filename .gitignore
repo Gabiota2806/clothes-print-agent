@@ -1,0 +1,6 @@
+clothes-print-agent
+*.exe
+*.test
+coverage.out
+.DS_Store
+dist/
